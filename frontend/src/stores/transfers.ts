@@ -28,7 +28,7 @@ import {
 import { closeUpload } from '@/api/files'
 import { isResultShape } from '@/dev/contract'
 import { ErrorCode } from '@/types/errorCode'
-import { joinServerPath, type InitUploadFolderDTO } from '@/types/file'
+import { canonicalizeServerPath, joinServerPath, type InitUploadFolderDTO } from '@/types/file'
 import { isAxiosError } from 'axios'
 
 /** 仅用于离线模拟；在线模式一次发送整文件或断点后的全部剩余内容。 */
@@ -561,8 +561,8 @@ export const useTransferStore = defineStore('transfers', () => {
         file,
         controller,
         offset,
-        push: (from, onProgress) =>
-          pushUploadChunk({
+        push: async (from, onProgress) => {
+          const pushed = await pushUploadChunk({
             uploadKey,
             filePath,
             file,
@@ -570,7 +570,13 @@ export const useTransferStore = defineStore('transfers', () => {
             signal: controller.signal,
             onProgress,
             mode: 'folder',
-          }),
+          })
+          // 20012：服务端记为已传完（比如上次 closeOneUpload 成功但前端没收到响应）。
+          if (!pushed.ok && codeOf(pushed.result, 0) === ErrorCode.UPLOADED_FILE) {
+            return { ok: true, nextOffset: file.size }
+          }
+          return pushed
+        },
         probe: async () => {
           const probed = await probeFolderFile(uploadKey, filePath)
           if (!probed.ok) {
@@ -830,6 +836,7 @@ export const useTransferStore = defineStore('transfers', () => {
   ): Promise<TransferTask> {
     await hydrate()
     const now = Date.now()
+    const dest = canonicalizeServerPath(targetPath)
     const task: TransferTask = {
       id: transferId(),
       direction: 'upload',
@@ -840,8 +847,8 @@ export const useTransferStore = defineStore('transfers', () => {
       nextOffset: 0,
       chunkSize: DEFAULT_CHUNK_SIZE,
       sourcePath: file.name,
-      targetPath,
-      saveLocation: targetPath,
+      targetPath: dest,
+      saveLocation: dest,
       saveStrategy: 'browser-download',
       speedBps: 0,
       remainingSeconds: null,
@@ -870,20 +877,20 @@ export const useTransferStore = defineStore('transfers', () => {
     if (input.items.length === 0) {
       return { ok: false, code: ErrorCode.ARGS_ILLEGAL }
     }
-    const base = input.baseDir.replace(/[\\/]+$/, '')
+    const base = canonicalizeServerPath(input.baseDir.replace(/[\\/]+$/, ''))
     const dirEntries: InitUploadFolderDTO[] = []
     const fileEntries: InitUploadFolderDTO[] = []
     const seenDirs = new Set<string>()
     const planned: Array<{ file: File; dirPath: string; filePath: string }> = []
     for (const item of input.items) {
       for (let depth = 1; depth <= item.dirSegments.length; depth += 1) {
-        const dirPath = [base, ...item.dirSegments.slice(0, depth)].join('/')
+        const dirPath = canonicalizeServerPath([base, ...item.dirSegments.slice(0, depth)].join('/'))
         if (!seenDirs.has(dirPath)) {
           seenDirs.add(dirPath)
           dirEntries.push({ is_file: false, uploadFilePath: dirPath })
         }
       }
-      const dirPath = [base, ...item.dirSegments].join('/')
+      const dirPath = canonicalizeServerPath([base, ...item.dirSegments].join('/'))
       const filePath = joinServerPath(dirPath, item.file.name)
       fileEntries.push({ is_file: true, uploadFilePath: filePath })
       planned.push({ file: item.file, dirPath, filePath })

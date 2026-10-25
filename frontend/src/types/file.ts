@@ -190,15 +190,18 @@ export function sanitizePathSegments(segments: readonly string[]): string[] | nu
   return safe
 }
 
-/** 后端 `my.val.file.path`，getFiles 只回 fileName，操作接口要拼这个前缀（现网为 `./files`）。 */
-export const FILE_STORAGE_PREFIX = './files'
+/**
+ * 后端 `my.val.file.path`：操作接口要拼此前缀。
+ * 现网/测试机落盘与列表均按 `../files`（正斜杠）；`./files` 仅作旧缓存兼容。
+ */
+export const FILE_STORAGE_PREFIX = '../files'
 
-/** 旧版相对前缀；读缓存/旧路径时仍识别。 */
-export const LEGACY_FILE_STORAGE_PREFIX = '../files'
+/** 旧版相对前缀；读缓存/旧任务时仍识别并升到 `FILE_STORAGE_PREFIX`。 */
+export const LEGACY_FILE_STORAGE_PREFIX = './files'
 
-/** 把 `../files/...` 归一成当前 `./files/...`。 */
+/** 反斜杠→`/`，并把旧 `./files/...` 归一成当前 `../files/...`。 */
 export function canonicalizeServerPath(path: string): string {
-  const normalized = path.replace(/\\/g, '/').replace(/\/+$/, '')
+  const normalized = path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '')
   if (normalized === LEGACY_FILE_STORAGE_PREFIX) {
     return FILE_STORAGE_PREFIX
   }
@@ -208,7 +211,7 @@ export function canonicalizeServerPath(path: string): string {
   return normalized
 }
 
-/** `./files/8/docs` 或旧 `../files/8/docs` → `['8','docs']`；含非法段则 null。 */
+/** `../files/8/docs` 或旧 `./files/8/docs` → `['8','docs']`；含非法段则 null。 */
 export function storagePathSegments(path: string): string[] | null {
   const normalized = canonicalizeServerPath(path)
   if (normalized === FILE_STORAGE_PREFIX) {
@@ -229,9 +232,9 @@ export function toServerPath(segments: readonly string[]): string {
   return [FILE_STORAGE_PREFIX, ...safe].join('/')
 }
 
-/** 目录 + 文件名。已带同一文件名则不重复拼。非法文件名拒绝拼接。 */
+/** 目录 + 文件名。已带同一文件名则不重复拼。非法文件名拒绝拼接。结果统一为正斜杠前缀。 */
 export function joinServerPath(dir: string, name: string): string {
-  const base = dir.replace(/[\\/]+$/, '').replace(/\\/g, '/')
+  const base = canonicalizeServerPath(dir.replace(/[\\/]+$/, ''))
   if (!name) {
     return base
   }
@@ -241,7 +244,7 @@ export function joinServerPath(dir: string, name: string): string {
   if (base === name || base.endsWith(`/${name}`)) {
     return base
   }
-  return `${base}/${name}`
+  return canonicalizeServerPath(`${base}/${name}`)
 }
 
 function asRecord(data: unknown): Record<string, unknown> | null {

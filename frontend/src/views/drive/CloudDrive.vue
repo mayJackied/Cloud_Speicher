@@ -151,6 +151,7 @@
             <i class="arc__expose-scan" />
           </div>
           <p v-if="loading && roots.length === 0" class="arc__empty">{{ t('drive.loading') }}</p>
+          <p v-else-if="channelBooting" class="arc__empty">{{ t('drive.loading') }}</p>
           <ConcreteVoid v-else-if="visibleItems.length === 0" :kind="searching ? 'search' : 'empty'" />
           <div v-else-if="view === 'grid'" class="arc__grid-view" @click.self="clearSelection">
             <FileCard
@@ -377,7 +378,7 @@ import { kindOf, needsPosterFrame, typeLabel } from '@/utils/fileKind'
 import { formatBytes, formatStamp } from '@/utils/formatFile'
 import { copyText } from '@/utils/clipboard'
 import { avoidTopFolderClash, planFolderUpload, type FolderUploadItem } from '@/utils/folderUpload'
-import { remapStarredPaths } from '@/utils/starredCache'
+import { readStarredCache, remapStarredPaths } from '@/utils/starredCache'
 import { archivalDisplayName, decodeFileName } from '@/utils/text'
 import { canWriteInFolder } from '@/utils/driveAccess'
 import {
@@ -551,6 +552,9 @@ type SharedRow = FilesVO & { sharedPath: string; sharerId: number }
 
 const starredRows = ref<StarredRow[]>([])
 const starredPaths = ref<string[]>([])
+/** 收藏远端是否已同步过；进盘不再阻塞拉收藏。 */
+const starredRemoteLoaded = ref(false)
+const starredLoading = ref(false)
 
 const sharedRows = computed<SharedRow[]>(() =>
   sharedFiles.value.map((row) => ({
@@ -577,6 +581,10 @@ const roomRoot = computed(() => {
 const inTrash = computed(() => isInTrash(crumbs.value, auth.user?.userId))
 const inStarred = computed(() => channel.value === 'starred')
 const inShared = computed(() => channel.value === 'shared')
+/** 切到收藏且尚无行、正在拉远端时显示载入，避免先闪「空」。 */
+const channelBooting = computed(
+  () => inStarred.value && starredLoading.value && starredRows.value.length === 0,
+)
 function normalizeServerPath(path: string): string {
   return path.replace(/\\/g, '/')
 }
@@ -838,10 +846,39 @@ function openRoot() {
   syncChannel()
 }
 
-async function refreshStarredCache() {
-  const paths = await loadStarredPaths()
-  starredPaths.value = paths
-  return paths
+function hydrateStarredFromLocal() {
+  const userId = auth.user?.userId
+  starredPaths.value = userId == null ? [] : readStarredCache(userId)
+}
+
+function buildStarredRows(paths: readonly string[]) {
+  starredRows.value = paths.map((path) => {
+    const [item] = starredItemsFromPaths([path])
+    return { ...(item as FilesVO), starPath: path }
+  })
+}
+
+let starredFetch: Promise<string[]> | null = null
+
+async function refreshStarredCache(opts?: { quiet?: boolean }) {
+  if (!opts?.quiet) {
+    starredLoading.value = true
+  }
+  try {
+    if (!starredFetch) {
+      starredFetch = loadStarredPaths().finally(() => {
+        starredFetch = null
+      })
+    }
+    const paths = await starredFetch
+    starredPaths.value = paths
+    starredRemoteLoaded.value = true
+    return paths
+  } finally {
+    if (!opts?.quiet) {
+      starredLoading.value = false
+    }
+  }
 }
 
 function applyStarredRename(oldPath: string, newPath: string) {
@@ -849,20 +886,24 @@ function applyStarredRename(oldPath: string, newPath: string) {
   if (!inStarred.value) {
     return
   }
-  starredRows.value = starredPaths.value.map((path) => {
-    const [item] = starredItemsFromPaths([path])
-    return { ...(item as FilesVO), starPath: path }
-  })
+  buildStarredRows(starredPaths.value)
 }
 
 async function openStarred() {
   channel.value = 'starred'
   clearSelection()
-  const paths = await refreshStarredCache()
-  starredRows.value = paths.map((path) => {
-    const [item] = starredItemsFromPaths([path])
-    return { ...(item as FilesVO), starPath: path }
-  })
+  // 先用本地/已缓存路径立刻铺开，再静默对齐远端，减少切 tab 等待。
+  buildStarredRows(starredPaths.value)
+  const needBlocking = !starredRemoteLoaded.value && starredPaths.value.length === 0
+  if (needBlocking) {
+    starredLoading.value = true
+  }
+  try {
+    const paths = await refreshStarredCache({ quiet: true })
+    buildStarredRows(paths)
+  } finally {
+    starredLoading.value = false
+  }
 }
 
 function openShared() {
@@ -1794,9 +1835,11 @@ watch(
 
 onMounted(() => {
   void transfers.hydrate()
+  hydrateStarredFromLocal()
   void load()
-    .then(() => refreshStarredCache())
     .then(() => applyChannelQuery())
+    // 进盘不阻塞收藏接口；空闲时预取，点「收藏」更快。
+    .then(() => refreshStarredCache({ quiet: true }))
   window.addEventListener('mousedown', closeMenu)
   window.addEventListener('keydown', onKey)
 })

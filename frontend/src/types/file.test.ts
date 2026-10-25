@@ -71,9 +71,9 @@ describe('FilesVO / path', () => {
     expect(readFilesVOList([{ fileName: 'a' }])).toBeNull()
   })
 
-  it('操作 path 拼 ./files + 面包屑', () => {
-    expect(toServerPath(['public', 'document', 'a.txt'])).toBe('./files/public/document/a.txt')
-    expect(toServerPath(['9'])).toBe('./files/9')
+  it('操作 path 拼 ../files + 面包屑（正斜杠）', () => {
+    expect(toServerPath(['public', 'document', 'a.txt'])).toBe('../files/public/document/a.txt')
+    expect(toServerPath(['9'])).toBe('../files/9')
   })
 
   it('路径段拒绝 .. / 分隔符 / 空段', () => {
@@ -82,19 +82,23 @@ describe('FilesVO / path', () => {
     expect(sanitizePathSegments(['8', ''])).toBeNull()
     expect(sanitizePathSegments(['8', 'docs'])).toEqual(['8', 'docs'])
     expect(() => toServerPath(['8', '..'])).toThrow('PATH_SEGMENT_ILLEGAL')
-    expect(() => joinServerPath('./files/8', '../x')).toThrow('PATH_SEGMENT_ILLEGAL')
-    expect(storagePathSegments('./files/8/../secret')).toBeNull()
+    expect(() => joinServerPath('../files/8', '../x')).toThrow('PATH_SEGMENT_ILLEGAL')
+    expect(storagePathSegments('../files/8/../secret')).toBeNull()
     expect(storagePathSegments('./files/8/docs')).toEqual(['8', 'docs'])
+    expect(storagePathSegments('../files/8/docs')).toEqual(['8', 'docs'])
   })
 
   it('joinServerPath 给 rename/download 用，上传 path 仍是文件夹', () => {
-    expect(joinServerPath('./files/8', 'pic.jpg')).toBe('./files/8/pic.jpg')
-    expect(joinServerPath('./files/8/pic.jpg', 'pic.jpg')).toBe('./files/8/pic.jpg')
+    expect(joinServerPath('../files/8', 'pic.jpg')).toBe('../files/8/pic.jpg')
+    expect(joinServerPath('../files/8/pic.jpg', 'pic.jpg')).toBe('../files/8/pic.jpg')
+    expect(joinServerPath('./files/8', 'pic.jpg')).toBe('../files/8/pic.jpg')
+    expect(joinServerPath('..\\files\\8', 'pic.jpg')).toBe('../files/8/pic.jpg')
   })
 
-  it('canonicalizeServerPath 兼容旧双点前缀', () => {
-    expect(canonicalizeServerPath('../files/8/a.txt')).toBe('./files/8/a.txt')
-    expect(canonicalizeServerPath('./files/8/a.txt')).toBe('./files/8/a.txt')
+  it('canonicalizeServerPath 统一正斜杠，并把旧 ./files 升到 ../files', () => {
+    expect(canonicalizeServerPath('./files/8/a.txt')).toBe('../files/8/a.txt')
+    expect(canonicalizeServerPath('../files/8/a.txt')).toBe('../files/8/a.txt')
+    expect(canonicalizeServerPath('..\\files\\8\\a.txt')).toBe('../files/8/a.txt')
   })
 
   it('文件名规则', () => {

@@ -76,11 +76,12 @@ export function finishUpload(uploadKey: string) {
   return closeUpload({ uploadKey })
 }
 
-/** 后端回的路径可能少 `./`、用反斜杠；比较前统一。 */
+/** 后端回的路径可能少 `../`/`./`、用反斜杠；比较前统一成正斜杠并去掉相对前缀。 */
 export function sameServerPath(a: string, b: string): boolean {
   const norm = (path: string) =>
     canonicalizeServerPath(path)
       .replace(/\/+/g, '/')
+      .replace(/^\.\.\//, '')
       .replace(/^\.\//, '')
   return norm(a) === norm(b)
 }
@@ -106,12 +107,14 @@ export async function probeFolderFile(uploadKey: string, filePath: string) {
   const row = rows.find(
     (item) => item && typeof item.uploadFilePath === 'string' && sameServerPath(item.uploadFilePath, filePath),
   )
-  if (!row || row.status === FolderUploadStatus.PENDING) {
+  if (!row) {
     return { ok: true as const, done: false, nextOffset: 0 }
   }
   if (row.status === FolderUploadStatus.DONE) {
     return { ok: true as const, done: true, nextOffset: -1 }
   }
+  // 后端 cbcf80b 对「进行中」也回 status=0，但 size 是已落盘字节；
+  // 一律以 size 为准，避免把整文件重发一遍追加到已写入的部分后面。
   return { ok: true as const, done: false, nextOffset: Math.max(0, Number(row.size) || 0) }
 }
 

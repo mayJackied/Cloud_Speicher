@@ -35,8 +35,8 @@ function task(patch: Partial<TransferTask> = {}): TransferTask {
     nextOffset: 25,
     chunkSize: 10,
     sourcePath: 'large.bin',
-    targetPath: './files/1',
-    saveLocation: './files/1',
+    targetPath: '../files/1',
+    saveLocation: '../files/1',
     saveStrategy: 'browser-download',
     speedBps: 0,
     remainingSeconds: null,
@@ -90,7 +90,7 @@ describe('断点传输状态', () => {
 
     const store = useTransferStore()
     const queued = await store.enqueueFolderUpload({
-      baseDir: './files/1',
+      baseDir: '../files/1',
       items: [
         { file: new File(['aa'], 'a.txt'), dirSegments: ['docs', 'sub'] },
         { file: new File(['b'], 'b.txt'), dirSegments: ['docs'] },
@@ -98,17 +98,17 @@ describe('断点传输状态', () => {
     })
     expect(queued.ok).toBe(true)
     expect(transferApi.allocateFolderUploadKey).toHaveBeenCalledWith([
-      { is_file: false, uploadFilePath: './files/1/docs' },
-      { is_file: false, uploadFilePath: './files/1/docs/sub' },
-      { is_file: true, uploadFilePath: './files/1/docs/sub/a.txt' },
-      { is_file: true, uploadFilePath: './files/1/docs/b.txt' },
+      { is_file: false, uploadFilePath: '../files/1/docs' },
+      { is_file: false, uploadFilePath: '../files/1/docs/sub' },
+      { is_file: true, uploadFilePath: '../files/1/docs/sub/a.txt' },
+      { is_file: true, uploadFilePath: '../files/1/docs/b.txt' },
     ])
     await vi.runAllTimersAsync()
 
     // 同一时刻组内只跑一个
     expect(maxInflight).toBe(1)
 
-    expect(order).toEqual(['./files/1/docs/sub/a.txt', './files/1/docs/b.txt'])
+    expect(order).toEqual(['../files/1/docs/sub/a.txt', '../files/1/docs/b.txt'])
     expect(transferApi.pushUploadChunk.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ uploadKey: 'fk', mode: 'folder', offset: 0 }),
     )
@@ -119,12 +119,33 @@ describe('断点传输状态', () => {
     expect(store.tasks.every((task) => task.status === 'completed')).toBe(true)
   })
 
+  it('uploadFolder 回 20012（已传完）时按完成处理', async () => {
+    goOnline()
+    transferApi.allocateFolderUploadKey.mockResolvedValue({ ok: true, uploadKey: 'fk' })
+    transferApi.pushUploadChunk.mockResolvedValue({
+      ok: false,
+      result: { code: 20012, data: null },
+      nextOffset: 0,
+    })
+    transferApi.finishFolderFile.mockResolvedValue({ data: { code: 1, data: null } })
+    transferApi.finishFolderUpload.mockResolvedValue({ data: { code: 1, data: null } })
+
+    const store = useTransferStore()
+    await store.enqueueFolderUpload({
+      baseDir: '../files/1',
+      items: [{ file: new File(['abc'], 'a.txt'), dirSegments: ['docs'] }],
+    })
+    await vi.runAllTimersAsync()
+    expect(store.tasks[0]?.status).toBe('completed')
+    expect(transferApi.finishFolderUpload).toHaveBeenCalledWith('fk')
+  })
+
   it('文件夹登记失败时不建任务', async () => {
     goOnline()
     transferApi.allocateFolderUploadKey.mockResolvedValue({ ok: false, result: { code: 20001, data: null } })
     const store = useTransferStore()
     const queued = await store.enqueueFolderUpload({
-      baseDir: './files/1',
+      baseDir: '../files/1',
       items: [{ file: new File(['a'], 'a.txt'), dirSegments: ['docs'] }],
     })
     expect(queued).toEqual({ ok: false, code: 20001 })
@@ -148,7 +169,7 @@ describe('断点传输状态', () => {
 
     const store = useTransferStore()
     await store.enqueueFolderUpload({
-      baseDir: './files/1',
+      baseDir: '../files/1',
       items: [{ file: new File(['0123456789'], 'a.txt'), dirSegments: ['docs'] }],
     })
     await vi.runAllTimersAsync()
@@ -158,7 +179,7 @@ describe('断点传输状态', () => {
 
     store.retry(id)
     await vi.runAllTimersAsync()
-    expect(transferApi.probeFolderFile).toHaveBeenCalledWith('fk', './files/1/docs/a.txt')
+    expect(transferApi.probeFolderFile).toHaveBeenCalledWith('fk', '../files/1/docs/a.txt')
     expect(transferApi.pushUploadChunk.mock.calls[1]?.[0]).toEqual(expect.objectContaining({ offset: 4 }))
     expect(store.tasks[0]?.status).toBe('completed')
     expect(transferApi.finishFolderUpload).toHaveBeenCalledWith('fk')
@@ -205,11 +226,11 @@ describe('断点传输状态', () => {
     transferApi.finishUpload.mockResolvedValue({ data: { code: 1, data: null } })
 
     const store = useTransferStore()
-    await store.enqueueUpload(new File(['payload'], 'large.bin'), './files/1')
+    await store.enqueueUpload(new File(['payload'], 'large.bin'), '../files/1')
     await Promise.resolve()
     await Promise.resolve()
 
-    expect(transferApi.allocateUploadKey).toHaveBeenCalledWith('./files/1/large.bin')
+    expect(transferApi.allocateUploadKey).toHaveBeenCalledWith('../files/1/large.bin')
     expect(transferApi.pushUploadChunk).toHaveBeenCalledTimes(1)
     expect(transferApi.pushUploadChunk.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ offset: 0 }),
@@ -223,7 +244,7 @@ describe('断点传输状态', () => {
     expect(store.lastCompletedUpload).toEqual(
       expect.objectContaining({
         id: store.tasks[0]?.id,
-        targetPath: './files/1',
+        targetPath: '../files/1',
         fileName: 'large.bin',
       }),
     )
@@ -239,7 +260,7 @@ describe('断点传输状态', () => {
     const store = useTransferStore()
     const queued = await store.enqueueUpload(
       new File([new Uint8Array(10 * 1024 * 1024)], 'large.bin'),
-      './files/1',
+      '../files/1',
     )
     expect(store.tasks[0]?.status).toBe('running')
     expect(store.tasks[0]?.completedAt).toBeUndefined()
@@ -265,7 +286,7 @@ describe('断点传输状态', () => {
       removeItem: vi.fn(),
     })
     const store = useTransferStore()
-    const queued = await store.enqueueUpload(new File(['payload'], 'a.txt'), './files/1')
+    const queued = await store.enqueueUpload(new File(['payload'], 'a.txt'), '../files/1')
     store.cancel(queued.id)
     await vi.runAllTimersAsync()
     expect(store.tasks[0]?.status).toBe('canceled')

@@ -87,7 +87,7 @@ type MockNode = {
   filesVOS: MockNode[] | null
 }
 
-const FILE_PREFIX = './files'
+const FILE_PREFIX = '../files'
 
 function mockNode(fileName: string, isFile: boolean, children: MockNode[] | null = null): MockNode {
   return { fileName, length: isFile ? 1 : 0, lastModified: Date.now(), is_file: isFile, filesVOS: children }

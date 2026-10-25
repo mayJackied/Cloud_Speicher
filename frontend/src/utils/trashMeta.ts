@@ -49,7 +49,7 @@ export function serializeTrashMeta(meta: TrashMeta): string {
   return JSON.stringify(meta)
 }
 
-/** `./files/8/docs`（及旧 `../files/...`）→ `['8','docs']` */
+/** `../files/8/docs`（及旧 `./files/...`）→ `['8','docs']` */
 export function serverPathSegments(path: string): string[] | null {
   return storagePathSegments(path)
 }

@@ -31,6 +31,8 @@ export const ErrorCode = {
   FILE_STARRED: 20009,
   SHARE_LINK_INVALID: 20010,
   SHARE_LINK_USED: 20011,
+  /** 文件夹会话里该文件已传完（closeOneUpload 过）。 */
+  UPLOADED_FILE: 20012,
   ARGS_ILLEGAL: 30001,
 } as const
 

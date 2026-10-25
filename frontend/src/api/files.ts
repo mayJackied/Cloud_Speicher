@@ -205,9 +205,8 @@ export function creatShareLink(dto: CreatShareLinkDTO) {
 }
 
 /**
- * 请求体必须是 JSON 字符串字面量，例如 `"abc..."`，不是 `{ link }`，也不是裸 key。
- * axios 对 string 默认原样发送；配合 application/json 时 Spring `@RequestBody String`
- * 需要带引号的 JSON，否则可能绑错或查库找不到 → 20010。
+ * 后端 `@RequestBody LinkDTO`，请求体必须是 JSON 对象 `{ "link": "<shareKey>" }`，
+ * 不能发裸字符串 `"shareKey"`（会 400 / HttpMessageNotReadable）。
  */
 export function addShareFileByShareLink(link: string) {
   return api.post<Result<SharedFileVO>>('/file/addShareFileByShareLink', { link })
