@@ -415,6 +415,14 @@ export const useTransferStore = defineStore('transfers', () => {
    * 从 offset 起把剩余字节一次发完；请求中断时查服务端已落盘字节再续。
    * 'done' = 已到文件尾；'stopped' = 已中止或已记失败。网络异常抛给调用方。
    */
+  /**
+   * 发送中的进度只代表「浏览器已发出」。请求失败时退回到服务端已确认的字节，
+   * 免得失败任务还挂着 100%。
+   */
+  function rewindProgress(id: string, confirmed: number) {
+    patchTask(id, { transferredBytes: confirmed, nextOffset: confirmed })
+  }
+
   async function streamRemaining(options: {
     id: string
     file: File
@@ -471,13 +479,15 @@ export const useTransferStore = defineStore('transfers', () => {
         }
         // 请求体可能已写入，但响应在代理/隧道处断开。查询服务端实际字节，
         // 再按断点重连继续，避免重复追加或直接报 99999。
-        const recovered = await options.probe()
+        const recovered = await options.probe().catch(() => ({ ok: false, nextOffset: -1 }))
         const next = recovered.nextOffset ?? -1
         if (!recovered.ok || next < 0 || next > file.size) {
+          rewindProgress(id, previous)
           throw error
         }
         recoveryAttempts = next > previous ? 0 : recoveryAttempts + 1
         if (recoveryAttempts > 3) {
+          rewindProgress(id, next)
           throw error
         }
         offset = next
@@ -490,6 +500,7 @@ export const useTransferStore = defineStore('transfers', () => {
         continue
       }
       if (!pushed.ok) {
+        rewindProgress(id, previous)
         failTask(id, codeOf(pushed.result, ErrorCode.FILE_OPERATION_FAILED))
         return 'stopped'
       }

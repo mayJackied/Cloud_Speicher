@@ -190,16 +190,26 @@ export function sanitizePathSegments(segments: readonly string[]): string[] | nu
   return safe
 }
 
+/** 后端 `my.val.file.path` 可能的两种取值。 */
+const KNOWN_FILE_STORAGE_PREFIXES = ['./files', '../files'] as const
+
 /**
- * 后端 `my.val.file.path`：操作接口要拼此前缀。
- * 现网/测试机落盘与列表均按 `../files`（正斜杠）；`./files` 仅作旧缓存兼容。
+ * 后端 `my.val.file.path`：操作接口要拼此前缀，必须和**所连后端**的配置一致，
+ * 否则新建会报无权限、上传直接 500（后端按前端给的路径落盘）。
+ * 按构建模式取 `VITE_FILE_STORAGE_PREFIX`：线上 8080 是 `./files`，测试机 8081 是 `../files`。
  */
-export const FILE_STORAGE_PREFIX = '../files'
+export const FILE_STORAGE_PREFIX: string = (() => {
+  const configured = String(import.meta.env.VITE_FILE_STORAGE_PREFIX ?? '').trim()
+  return (KNOWN_FILE_STORAGE_PREFIXES as readonly string[]).includes(configured)
+    ? configured
+    : '../files'
+})()
 
-/** 旧版相对前缀；读缓存/旧任务时仍识别并升到 `FILE_STORAGE_PREFIX`。 */
-export const LEGACY_FILE_STORAGE_PREFIX = './files'
+/** 另一种前缀；读旧缓存/旧任务时仍识别并升到 `FILE_STORAGE_PREFIX`。 */
+export const LEGACY_FILE_STORAGE_PREFIX: string =
+  FILE_STORAGE_PREFIX === './files' ? '../files' : './files'
 
-/** 反斜杠→`/`，并把旧 `./files/...` 归一成当前 `../files/...`。 */
+/** 反斜杠→`/`，并把另一种前缀的路径归一成当前 `FILE_STORAGE_PREFIX`。 */
 export function canonicalizeServerPath(path: string): string {
   const normalized = path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '')
   if (normalized === LEGACY_FILE_STORAGE_PREFIX) {

@@ -251,6 +251,30 @@ describe('断点传输状态', () => {
     expect(store.tasks[0]?.createdAt).toEqual(expect.any(Number))
   })
 
+  it('上传请求 500 且查断点也失败时：记失败，进度退回已确认字节而不是停在 100%', async () => {
+    goOnline()
+    transferApi.allocateUploadKey.mockResolvedValue({ ok: true, uploadKey: 'up-1' })
+    transferApi.pushUploadChunk.mockImplementation(
+      async ({ file, onProgress }: { file: File; onProgress?: (a: number, b: number) => void }) => {
+        onProgress?.(file.size, file.size)
+        throw Object.assign(new Error('Request failed with status code 500'), {
+          isAxiosError: true,
+          response: { status: 500, data: { status: 500 } },
+        })
+      },
+    )
+    transferApi.probeUploadedSize.mockRejectedValue(new Error('Request failed with status code 500'))
+
+    const store = useTransferStore()
+    await store.enqueueUpload(new File(['payload'], 'large.bin'), '../files/1')
+    await vi.waitFor(() => expect(store.tasks[0]?.status).toBe('failed'))
+
+    expect(store.tasks[0]?.transferredBytes).toBe(0)
+    expect(store.tasks[0]?.nextOffset).toBe(0)
+    expect(store.tasks[0]?.errorMessage).toContain('500')
+    expect(transferApi.finishUpload).not.toHaveBeenCalled()
+  })
+
   it('离线执行器支持暂停、继续和完成', async () => {
     vi.stubGlobal('localStorage', {
       getItem: () => 'offline',
