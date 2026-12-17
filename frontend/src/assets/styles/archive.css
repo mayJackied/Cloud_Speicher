@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@600;700&display=swap');
+/* 不再外链 Google Fonts：index.html 的 CSP 本来就拦截，字体从未生效，只会多一条报错。 */
 
 :root {
   --arc-canvas: #06131b;
@@ -11,6 +11,26 @@
   --arc-line: rgba(235, 244, 246, 0.16);
   --arc-mono: 'IBM Plex Mono', 'Sarasa Gothic SC', 'Microsoft YaHei UI', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans KR', 'Malgun Gothic', sans-serif;
   --arc-display: 'Natto', 'IBM Plex Sans Condensed', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+
+  /* 控件层：层级、圆角、动效统一取这里 */
+  --arc-ink-2: rgb(235 244 246 / 68%);
+  --arc-ink-3: rgb(235 244 246 / 44%);
+  --arc-surface: #0b1f2a;
+  --arc-hover: rgb(235 244 246 / 7%);
+  --arc-press: rgb(235 244 246 / 12%);
+  --arc-glass: rgb(9 27 37 / 74%);
+  --arc-shadow: 0 1.25rem 3rem rgb(0 0 0 / 42%), 0 0 0 1px rgb(0 0 0 / 20%);
+  --arc-r-1: 6px;
+  --arc-r-2: 10px;
+  --arc-r-3: 14px;
+  --arc-ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --arc-hit: 2rem;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --arc-hit: 2.75rem;
+  }
 }
 
 html,
@@ -145,4 +165,201 @@ option {
   font-size: 10px;
   letter-spacing: 0.22em;
   color: var(--arc-chem);
+}
+
+
+/* ── 共享控件 ───────────────────────────────────────── */
+
+.arc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: var(--arc-hit);
+  padding: 0 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--arc-line);
+  border-radius: var(--arc-r-1);
+  background: transparent;
+  color: var(--arc-ink);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.arc-btn:hover:not(:disabled) {
+  border-color: rgb(235 244 246 / 32%);
+  background: var(--arc-hover);
+}
+
+.arc-btn:active:not(:disabled) {
+  background: var(--arc-press);
+}
+
+.arc-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.arc-btn--primary {
+  border-color: var(--arc-lime);
+  background: var(--arc-lime);
+  color: #071a10;
+  font-weight: 600;
+}
+
+.arc-btn--primary:hover:not(:disabled) {
+  border-color: #c9ff63;
+  background: #c9ff63;
+}
+
+.arc-btn--plain {
+  border-color: transparent;
+}
+
+.arc-btn--danger {
+  color: #ff9b85;
+}
+
+.arc-btn--icon {
+  width: var(--arc-hit);
+  padding: 0;
+  border-color: transparent;
+  color: var(--arc-ink-2);
+}
+
+.arc-btn--icon:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--arc-ink);
+}
+
+.arc-btn.is-on {
+  color: var(--arc-lime);
+}
+
+.arc-btn:focus-visible,
+.arc-seg button:focus-visible,
+.arc-pop__item:focus-visible {
+  outline: 2px solid var(--arc-lime);
+  outline-offset: 2px;
+}
+
+/* 分段控件：两到五个并列选项 */
+.arc-seg {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 2px;
+  border: 1px solid var(--arc-line);
+  border-radius: var(--arc-r-1);
+  background: rgb(0 0 0 / 18%);
+}
+
+.arc-seg button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: calc(var(--arc-hit) - 6px);
+  min-width: calc(var(--arc-hit) - 6px);
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--arc-ink-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.arc-seg button:hover {
+  color: var(--arc-ink);
+}
+
+.arc-seg button.is-on {
+  background: rgb(235 244 246 / 12%);
+  color: var(--arc-lime);
+}
+
+/* 弹出菜单 */
+.arc-pop {
+  position: absolute;
+  z-index: 25;
+  min-width: 11rem;
+  padding: 0.3rem;
+  border: 1px solid var(--arc-line);
+  border-radius: var(--arc-r-2);
+  background: var(--arc-surface);
+  box-shadow: var(--arc-shadow);
+  animation: arc-pop-in 0.18s var(--arc-ease);
+}
+
+@keyframes arc-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+
+.arc-pop__item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-height: var(--arc-hit);
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: var(--arc-r-1);
+  background: none;
+  color: var(--arc-ink);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.arc-pop__item .arc-icon {
+  color: var(--arc-ink-2);
+}
+
+.arc-pop__item:hover:not(:disabled),
+.arc-pop__item.is-on {
+  background: var(--arc-hover);
+}
+
+.arc-pop__item.is-on {
+  color: var(--arc-lime);
+}
+
+.arc-pop__item.is-danger {
+  color: #ff9b85;
+}
+
+.arc-pop__item.is-danger .arc-icon {
+  color: inherit;
+}
+
+.arc-pop__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+.arc-pop__sep {
+  height: 1px;
+  margin: 0.25rem 0.4rem;
+  background: var(--arc-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-pop {
+    animation: none;
+  }
 }

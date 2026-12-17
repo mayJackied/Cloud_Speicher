@@ -82,17 +82,28 @@
           class="arc__search"
           type="search"
           :placeholder="t('drive.search')"
+          :aria-label="t('drive.search')"
           spellcheck="false"
         />
-        <div class="arc__sort" @mousedown.stop>
-          <button type="button" class="arc__select-btn" @click="sortOpen = !sortOpen">
+        <div class="arc__anchor" @mousedown.stop>
+          <button
+            type="button"
+            class="arc-btn"
+            aria-haspopup="menu"
+            :aria-expanded="pop === 'sort'"
+            @click="togglePop('sort')"
+          >
             {{ sortLabel }}
+            <ArcIcon name="chevron-down" :size="12" />
           </button>
-          <div v-if="sortOpen" class="arc__sort-menu">
+          <div v-if="pop === 'sort'" class="arc-pop" role="menu">
             <button
               v-for="opt in sortOptions"
               :key="opt.value"
               type="button"
+              class="arc-pop__item"
+              role="menuitemradio"
+              :aria-checked="sortKey === opt.value"
               :class="{ 'is-on': sortKey === opt.value }"
               @click="chooseSort(opt.value)"
             >
@@ -100,42 +111,84 @@
             </button>
           </div>
         </div>
-        <button type="button" :class="{ 'is-on': view === 'grid' }" @click="view = 'grid'">{{ t('drive.grid') }}</button>
-        <button type="button" :class="{ 'is-on': view === 'list' }" @click="view = 'list'">{{ t('drive.list') }}</button>
-        <button v-if="canWrite && !atRoot && !inStarred && !inShared" type="button" class="arc__cta" @click="openCreate">{{ t('drive.create') }}</button>
-        <button v-if="canWrite && !atRoot && !inStarred && !inShared" type="button" class="arc__cta" @click="pickUpload">{{ t('drive.upload') }}</button>
-        <button v-if="canWrite && !atRoot && !inStarred && !inShared" type="button" class="arc__cta" @click="pickUploadFolder">{{ t('drive.uploadFolder') }}</button>
-        <button type="button" class="arc__cta" @click="openAcceptShare">{{ t('drive.acceptShare') }}</button>
+        <div class="arc-seg" role="group" :aria-label="t('drive.viewMode')">
+          <button
+            type="button"
+            :class="{ 'is-on': view === 'grid' }"
+            :aria-pressed="view === 'grid'"
+            :aria-label="t('drive.grid')"
+            :title="t('drive.grid')"
+            @click="view = 'grid'"
+          ><ArcIcon name="grid" :size="14" /></button>
+          <button
+            type="button"
+            :class="{ 'is-on': view === 'list' }"
+            :aria-pressed="view === 'list'"
+            :aria-label="t('drive.list')"
+            :title="t('drive.list')"
+            @click="view = 'list'"
+          ><ArcIcon name="list" :size="14" /></button>
+        </div>
+        <span v-if="busyNote" class="arc__busy" role="status">{{ busyNote }}</span>
+
+        <div class="arc__tools-end">
+          <button v-if="canAddHere" type="button" class="arc-btn" :title="t('drive.newFolder')" @click="openCreate">
+            <ArcIcon name="folder-plus" />
+            <span class="arc__btn-text">{{ t('drive.newFolder') }}</span>
+          </button>
+          <div v-if="canAddHere" class="arc__anchor" @mousedown.stop>
+            <button
+              type="button"
+              class="arc-btn arc-btn--primary"
+              aria-haspopup="menu"
+              :aria-expanded="pop === 'upload'"
+              @click="togglePop('upload')"
+            >
+              <ArcIcon name="upload" />
+              <span>{{ t('drive.uploadMenu') }}</span>
+              <ArcIcon name="chevron-down" :size="12" />
+            </button>
+            <div v-if="pop === 'upload'" class="arc-pop is-end" role="menu">
+              <button type="button" class="arc-pop__item" role="menuitem" @click="pop = null; pickUpload()">
+                <ArcIcon name="file" />{{ t('drive.uploadFiles') }}
+              </button>
+              <button type="button" class="arc-pop__item" role="menuitem" @click="pop = null; pickUploadFolder()">
+                <ArcIcon name="folder" />{{ t('drive.uploadFolders') }}
+              </button>
+            </div>
+          </div>
+          <div class="arc__anchor" @mousedown.stop>
+            <button
+              type="button"
+              class="arc-btn arc-btn--icon"
+              aria-haspopup="menu"
+              :aria-expanded="pop === 'more'"
+              :aria-label="t('drive.more')"
+              :title="t('drive.more')"
+              @click="togglePop('more')"
+            ><ArcIcon name="more" /></button>
+            <div v-if="pop === 'more'" class="arc-pop is-end" role="menu">
+              <button type="button" class="arc-pop__item" role="menuitem" @click="pop = null; openAcceptShare()">
+                <ArcIcon name="key" />{{ t('drive.addShareKey') }}
+              </button>
+            </div>
+          </div>
+          <button
+            type="button"
+            class="arc-btn arc-btn--icon"
+            :class="{ 'is-on': infoOpen }"
+            :aria-pressed="infoOpen"
+            :aria-label="infoOpen ? t('drive.infoHide') : t('drive.infoShow')"
+            :title="infoOpen ? t('drive.infoHide') : t('drive.infoShow')"
+            @click="infoOpen = !infoOpen"
+          ><ArcIcon name="info" /></button>
+        </div>
         <input ref="fileInput" class="arc__hidden" type="file" multiple @change="onFileInput" />
         <input ref="folderInput" class="arc__hidden" type="file" webkitdirectory multiple @change="onFolderInput" />
       </div>
 
-      <p class="arc__sel" :class="{ 'is-idle': !selected }">
-        <span class="arc__sel-count">{{ selectedLabel }}</span>
-        <button
-          v-if="drawerNav && selected"
-          type="button"
-          @click="previewSheetOpen = true"
-        >{{ t('drive.preview') }}</button>
-        <button type="button" :disabled="!canActDownload" @click="selected && queueDownload(selected)">{{ t('drive.download') }}</button>
-        <button type="button" :disabled="!canActWrite || selectedItems.length !== 1" @click="openRename">{{ t('drive.rename') }}</button>
-        <button type="button" :disabled="!canBatchMove" @click="openMove">{{ t('drive.move') }}</button>
-        <button
-          type="button"
-          :disabled="inTrash ? !canRestore : inStarred ? !canActMeta : !canActWrite"
-          @click="inTrash ? selected && onRestore(selected) : inStarred ? onUnstarSelected() : confirmDelete()"
-        >{{ inTrash ? t('drive.restore') : inStarred ? t('drive.unstar') : t('drive.delete') }}</button>
-        <button type="button" :disabled="!canActMeta || inTrash" @click="onShareSelected">{{ t('drive.share') }}</button>
-        <button
-          v-if="!inStarred"
-          type="button"
-          :disabled="!canActMeta || inTrash"
-          @click="selectedIsStarred ? onUnstarSelected() : onStarSelected()"
-        >{{ selectedIsStarred ? t('drive.unstar') : t('drive.star') }}</button>
-        <span v-if="selNote" class="arc__sel-note">{{ selNote }}</span>
-      </p>
-
-      <div class="arc__workspace">
+      <div class="arc__workspace" :class="{ 'is-info': infoOpen && !drawerNav }">
+        <div class="arc__main">
         <section
           class="arc__browser"
           :class="{ 'is-busy': busy, 'is-expose': exposing }"
@@ -205,7 +258,12 @@
                 @dragover="canDropInto(item) && onSlotOver(`folder:${item.fileName}`, $event)"
                 @drop.prevent="onDropIntoFolder(item)"
               >
-                <td>{{ archivalDisplayName(itemLabel(item)) }}</td>
+                <td>
+                  <span class="arc__name">
+                    <ArcIcon :name="item.isFile ? 'file' : 'folder'" :size="14" />
+                    <span>{{ archivalDisplayName(itemLabel(item)) }}</span>
+                  </span>
+                </td>
                 <td>{{ typeLabel(kindOf(item), item.fileName) }}</td>
                 <td>{{ formatBytes(bytesOfNode(item)) }}</td>
                 <td>{{ formatStamp(item.lastModified) }}</td>
@@ -243,9 +301,65 @@
           </ul>
         </section>
 
+          <Transition name="arc-bar">
+            <div
+              v-if="selectedItems.length"
+              class="arc__bar"
+              role="toolbar"
+              :aria-label="t('drive.selectionActions')"
+              @mousedown.stop
+            >
+              <span class="arc__bar-count">{{ selectedLabel }}</span>
+              <button
+                type="button"
+                class="arc-btn arc-btn--icon"
+                :aria-label="t('drive.clearSelection')"
+                :title="t('drive.clearSelection')"
+                @click="clearSelection"
+              ><ArcIcon name="close" :size="14" /></button>
+              <span class="arc__bar-sep" aria-hidden="true" />
+              <button
+                v-for="action in barActions"
+                :key="action.id"
+                type="button"
+                class="arc-btn arc-btn--plain"
+                :class="{ 'arc-btn--danger': action.danger }"
+                :disabled="!action.enabled"
+                :title="action.label"
+                @click="runAction(action)"
+              >
+                <ArcIcon :name="action.icon" />
+                <span class="arc__bar-label">{{ action.label }}</span>
+              </button>
+              <div v-if="overflowActions.length" class="arc__anchor">
+                <button
+                  type="button"
+                  class="arc-btn arc-btn--icon"
+                  aria-haspopup="menu"
+                  :aria-expanded="pop === 'bar'"
+                  :aria-label="t('drive.more')"
+                  :title="t('drive.more')"
+                  @click="togglePop('bar')"
+                ><ArcIcon name="more" /></button>
+                <div v-if="pop === 'bar'" class="arc-pop is-up is-end" role="menu">
+                  <button
+                    v-for="action in overflowActions"
+                    :key="action.id"
+                    type="button"
+                    class="arc-pop__item"
+                    role="menuitem"
+                    @click="runAction(action)"
+                  ><ArcIcon :name="action.icon" />{{ action.label }}</button>
+                </div>
+              </div>
+            </div>
+          </Transition>
+        </div>
+
         <aside
+          v-show="infoOpen"
           class="arc__preview"
-          :class="{ 'is-sheet': drawerNav, 'is-open': previewSheetOpen }"
+          :class="{ 'is-sheet': drawerNav }"
         >
           <div class="arc__preview-head">
             <span>{{ t('drive.preview') }}</span>
@@ -254,11 +368,12 @@
                 {{ reveal ? t('drive.cyanotype') : t('drive.reveal') }}
               </button>
               <button
-                v-if="drawerNav"
                 type="button"
-                class="arc__preview-close"
-                @click="previewSheetOpen = false"
-              >{{ t('drive.previewClose') }}</button>
+                class="arc-btn arc-btn--icon"
+                :aria-label="t('drive.infoHide')"
+                :title="t('drive.infoHide')"
+                @click="infoOpen = false"
+              ><ArcIcon name="close" :size="14" /></button>
             </div>
           </div>
           <template v-if="selected">
@@ -290,21 +405,33 @@
     </div>
     </div>
 
-    <div v-if="menu" class="arc__menu" :style="{ left: menu.x + 'px', top: menu.y + 'px' }" @mousedown.stop>
-      <button type="button" @click="openItem(menu.item); menu = null">{{ t('drive.open') }}</button>
-      <button v-if="canDownloadItem(menu.item)" type="button" @click="queueDownload(menu.item); menu = null">
-        {{ t('drive.download') }}
+    <div
+      v-if="menu"
+      class="arc-pop arc__menu"
+      role="menu"
+      :style="{ left: menu.x + 'px', top: menu.y + 'px' }"
+      @mousedown.stop
+    >
+      <button type="button" class="arc-pop__item" role="menuitem" @click="openItem(menu.item); menu = null">
+        <ArcIcon :name="menu.item.isFile ? 'eye' : 'folder'" />{{ t('drive.open') }}
       </button>
-      <button v-if="canWrite && !atRoot && selectedItems.length === 1 && !(menu && isProtectedBin(menu.item))" type="button" @click="openRename(); menu = null">{{ t('drive.rename') }}</button>
-      <button v-if="canWrite && !atRoot && selectedItems.length === 1 && !(menu && isProtectedBin(menu.item))" type="button" @click="openMove(); menu = null">{{ t('drive.move') }}</button>
-      <button v-if="canCompress" type="button" @click="compressSelected(); menu = null">{{ t('drive.compress') }}</button>
-      <button v-if="canExtract" type="button" @click="extractSelected(); menu = null">{{ t('drive.extract') }}</button>
-      <button v-if="canExtract" type="button" @click="openExtractTo(); menu = null">{{ t('drive.extractTo') }}</button>
       <button
-        v-if="inTrash ? canRestore : canWrite && !atRoot && !(menu && isProtectedBin(menu.item))"
+        v-if="canDownloadItem(menu.item)"
         type="button"
-        @click="onMenuTrashAction"
-      >{{ inTrash ? t('drive.restore') : t('drive.delete') }}</button>
+        class="arc-pop__item"
+        role="menuitem"
+        @click="queueDownload(menu.item); menu = null"
+      ><ArcIcon name="download" />{{ t('drive.download') }}</button>
+      <template v-for="action in menuActions" :key="action.id">
+        <div v-if="action.danger" class="arc-pop__sep" aria-hidden="true" />
+        <button
+          type="button"
+          class="arc-pop__item"
+          :class="{ 'is-danger': action.danger }"
+          role="menuitem"
+          @click="runAction(action)"
+        ><ArcIcon :name="action.icon" />{{ action.label }}</button>
+      </template>
     </div>
 
     <div v-if="moveOpen && selectedItems.length" class="arc__modal" @click.self="closeMove">
@@ -326,18 +453,19 @@
         :busy="busy"
         allow-same-place
         :title="t('drive.extractTitle')"
-        :confirm-label="t('drive.extractHere')"
+        :confirm-label="t('drive.extractToNamed')"
         @confirm="onExtractConfirm"
         @cancel="closeExtractTo"
       />
     </div>
 
     <div v-if="dialog" class="arc__modal" @click.self="dialog = null">
-      <form class="arc__dialog" :class="{ 'is-share': dialog.kind === 'accept-share' }" @submit.prevent="submitDialog">
-        <p>{{ dialog.title }}</p>
+      <form class="arc__dialog" role="dialog" aria-modal="true" :class="{ 'is-share': dialog.kind === 'accept-share' }" @submit.prevent="submitDialog">
+        <p class="arc__dialog-title">{{ dialog.title }}</p>
         <p v-if="dialog.hint" class="arc__dialog-hint">{{ dialog.hint }}</p>
         <input
           v-if="dialog.field"
+          ref="dialogInput"
           v-model="dialog.value"
           class="arc__search"
           :placeholder="dialog.placeholder || ''"
@@ -346,8 +474,12 @@
         />
         <p v-else>{{ t('drive.confirmOp') }}</p>
         <div class="arc__actions">
-          <button type="submit">{{ dialog.kind === 'accept-share' ? t('drive.acceptShareCommit') : t('drive.commit') }}</button>
-          <button type="button" @click="dialog = null">{{ t('drive.abort') }}</button>
+          <button type="button" class="arc-btn" @click="dialog = null">{{ t('drive.abort') }}</button>
+          <button
+            type="submit"
+            class="arc-btn"
+            :class="dialog.kind === 'delete' ? 'arc-btn--danger' : 'arc-btn--primary'"
+          >{{ dialog.kind === 'accept-share' ? t('drive.acceptShareCommit') : t('drive.commit') }}</button>
         </div>
       </form>
     </div>
@@ -355,7 +487,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { logout } from '@/api/auth'
 import { useAuthStore } from '@/stores/auth'
@@ -399,6 +531,7 @@ import ArchiveFrame from '@/components/drive/ArchiveFrame.vue'
 import DriveSidebar from '@/components/drive/DriveSidebar.vue'
 import FolderPicker from '@/components/drive/FolderPicker.vue'
 import Timeboard from '@/components/drive/Timeboard.vue'
+import ArcIcon, { type ArcIconName } from '@/components/ArcIcon.vue'
 import { useShellBreakpoints } from '@/composables/useShellBreakpoints'
 
 const CyanotypeMedia = defineAsyncComponent(() => import('@/components/drive/CyanotypeMedia.vue'))
@@ -430,7 +563,16 @@ type DialogState = {
 const { t, locale } = useI18n()
 const { drawerNav, phone } = useShellBreakpoints()
 const navOpen = ref(false)
-const previewSheetOpen = ref(false)
+const INFO_PANEL_KEY = 'arc-info-panel'
+function readInfoPref(): boolean {
+  try {
+    return localStorage.getItem(INFO_PANEL_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+/** 信息面板：宽屏是右侧一栏（记住开关），窄屏是底部 sheet（每次手动打开）。 */
+const infoOpen = ref(!drawerNav.value && readInfoPref())
 const { status: linkStatus, syncLabel, pillLabel } = useApiLink()
 const syncClass = computed(() => {
   if (linkStatus.value === 'online') {
@@ -443,9 +585,18 @@ const syncClass = computed(() => {
 })
 
 watch(drawerNav, (narrow) => {
-  if (!narrow) {
-    navOpen.value = false
-    previewSheetOpen.value = false
+  navOpen.value = false
+  infoOpen.value = narrow ? false : readInfoPref()
+})
+
+watch(infoOpen, (open) => {
+  if (drawerNav.value) {
+    return
+  }
+  try {
+    localStorage.setItem(INFO_PANEL_KEY, open ? '1' : '0')
+  } catch {
+    /* 隐私模式下不记偏好 */
   }
 })
 
@@ -483,7 +634,12 @@ const folderInput = ref<HTMLInputElement | null>(null)
 const query = ref('')
 const searching = computed(() => query.value.trim().length > 0)
 const sortKey = ref<SortKey>('name')
-const sortOpen = ref(false)
+/** 同一时间只开一个弹出菜单。 */
+const pop = ref<'sort' | 'upload' | 'more' | 'bar' | null>(null)
+function togglePop(name: NonNullable<typeof pop.value>) {
+  pop.value = pop.value === name ? null : name
+  menu.value = null
+}
 const view = ref<'grid' | 'list'>('grid')
 const selected = ref<FilesVO | null>(null)
 const selectedNames = ref<string[]>([])
@@ -497,16 +653,19 @@ const channel = ref<Channel>('root')
 const previews = reactive<Record<string, string>>({})
 const menu = ref<{ x: number; y: number; item: FilesVO } | null>(null)
 const dialog = ref<DialogState | null>(null)
+const dialogInput = ref<HTMLInputElement | null>(null)
+// 弹窗打开后直接聚焦输入框，回车即提交
+watch(dialog, (next, prev) => {
+  if (next && !prev) {
+    void nextTick(() => {
+      dialogInput.value?.focus()
+      dialogInput.value?.select()
+    })
+  }
+})
 const moveOpen = ref(false)
 const extractOpen = ref(false)
 const prefs = usePrefsStore()
-
-watch(selected, (item) => {
-  if (!drawerNav.value) {
-    return
-  }
-  previewSheetOpen.value = Boolean(item)
-})
 
 const {
   roots,
@@ -673,9 +832,172 @@ const selectedLabel = computed(() =>
 const canDragItems = computed(
   () => canWrite.value && !atRoot.value && !inStarred.value && !inShared.value,
 )
-const selNote = computed(
-  () => message.value || offlineNote.value || (loading.value || busy.value ? t('drive.loading') : ''),
+const busyNote = computed(() => (loading.value || busy.value ? t('drive.loading') : ''))
+/** 当前目录能否新建/上传（收藏、共享、根目录都不行）。 */
+const canAddHere = computed(
+  () => canWrite.value && !atRoot.value && !inStarred.value && !inShared.value,
 )
+
+type SelectionAction = {
+  id: string
+  label: string
+  icon: ArcIconName
+  /** 主操作直接放在浮动操作条上，其余进「更多」 */
+  primary: boolean
+  /** 这个频道里根本没有这项操作就不显示 */
+  show: boolean
+  enabled: boolean
+  danger?: boolean
+  run: () => void
+}
+
+/** 浮动操作条、「更多」、右键菜单共用同一份操作表，条件与原来的按钮一致。 */
+const selectionActions = computed<SelectionAction[]>(() => {
+  const trashAction: SelectionAction = inTrash.value
+    ? {
+        id: 'restore',
+        label: t('drive.restore'),
+        icon: 'restore',
+        primary: true,
+        show: true,
+        enabled: canRestore.value,
+        run: () => {
+          if (selected.value) {
+            void onRestore(selected.value)
+          }
+        },
+      }
+    : inStarred.value
+      ? {
+          id: 'unstar',
+          label: t('drive.unstar'),
+          icon: 'star',
+          primary: true,
+          show: true,
+          enabled: canActMeta.value,
+          run: () => void onUnstarSelected(),
+        }
+      : {
+          id: 'delete',
+          label: t('drive.delete'),
+          icon: 'trash',
+          primary: true,
+          show: !inShared.value,
+          enabled: canActWrite.value,
+          danger: true,
+          run: confirmDelete,
+        }
+  return [
+    {
+      id: 'info',
+      label: t('drive.preview'),
+      icon: 'info',
+      primary: true,
+      show: drawerNav.value,
+      enabled: Boolean(selected.value),
+      run: () => {
+        infoOpen.value = true
+      },
+    },
+    {
+      id: 'download',
+      label: t('drive.download'),
+      icon: 'download',
+      primary: true,
+      show: !inTrash.value,
+      enabled: canActDownload.value,
+      run: () => {
+        if (selected.value) {
+          void queueDownload(selected.value)
+        }
+      },
+    },
+    {
+      id: 'move',
+      label: t('drive.move'),
+      icon: 'move',
+      primary: true,
+      show: canDragItems.value && !inTrash.value,
+      enabled: canBatchMove.value,
+      run: openMove,
+    },
+    {
+      id: 'share',
+      label: t('drive.share'),
+      icon: 'share',
+      primary: true,
+      show: !inTrash.value,
+      enabled: canActMeta.value && !inTrash.value,
+      run: () => void onShareSelected(),
+    },
+    {
+      id: 'rename',
+      label: t('drive.rename'),
+      icon: 'rename',
+      primary: false,
+      show: true,
+      enabled: canActWrite.value && selectedItems.value.length === 1,
+      run: openRename,
+    },
+    {
+      id: 'star',
+      label: selectedIsStarred.value ? t('drive.unstar') : t('drive.star'),
+      icon: 'star',
+      primary: false,
+      show: !inStarred.value,
+      enabled: canActMeta.value && !inTrash.value,
+      run: () => void (selectedIsStarred.value ? onUnstarSelected() : onStarSelected()),
+    },
+    {
+      id: 'compress',
+      label: t('drive.compress'),
+      icon: 'archive',
+      primary: false,
+      show: true,
+      enabled: canCompress.value,
+      run: () => void compressSelected(),
+    },
+    {
+      id: 'extract',
+      label: t('drive.extract'),
+      icon: 'archive',
+      primary: false,
+      show: true,
+      enabled: canExtract.value,
+      run: () => void extractSelected(),
+    },
+    {
+      id: 'extractTo',
+      label: t('drive.extractTo'),
+      icon: 'folder',
+      primary: false,
+      show: true,
+      enabled: canExtract.value,
+      run: openExtractTo,
+    },
+    trashAction,
+  ]
+})
+
+const barActions = computed(() => selectionActions.value.filter((a) => a.primary && a.show))
+const overflowActions = computed(() =>
+  selectionActions.value.filter((a) => !a.primary && a.show && a.enabled),
+)
+/** 右键菜单：下载单独按被点的那一项处理，危险操作放最后。 */
+const menuActions = computed(() => {
+  const rows = selectionActions.value.filter(
+    (a) => a.show && a.enabled && a.id !== 'download' && a.id !== 'info',
+  )
+  return [...rows.filter((a) => !a.danger), ...rows.filter((a) => a.danger)]
+})
+
+function runAction(action: SelectionAction) {
+  pop.value = null
+  menu.value = null
+  if (action.enabled) {
+    action.run()
+  }
+}
 
 const TOAST_VISIBLE_MS = 3000
 const toastText = ref('')
@@ -807,7 +1129,10 @@ function clearSelection() {
   selected.value = null
   selectedNames.value = []
   menu.value = null
-  previewSheetOpen.value = false
+  pop.value = null
+  if (drawerNav.value) {
+    infoOpen.value = false
+  }
 }
 
 async function openTrash() {
@@ -1014,7 +1339,7 @@ function jumpTo(index: number) {
 
 function chooseSort(key: SortKey) {
   sortKey.value = key
-  sortOpen.value = false
+  pop.value = null
 }
 
 function noteOffline(name: string) {
@@ -1058,7 +1383,15 @@ function openMenu(event: MouseEvent, item: FilesVO) {
     selectedNames.value = [item.fileName]
   }
   selected.value = item
-  menu.value = { x: event.clientX, y: event.clientY, item }
+  pop.value = null
+  // 贴边时往回收，别被视口裁掉（按行数估高度）
+  const width = 220
+  const height = (menuActions.value.length + 3) * 34 + 16
+  menu.value = {
+    x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
+    y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)),
+    item,
+  }
 }
 
 const previewInflight = new Set<string>()
@@ -1556,24 +1889,6 @@ async function onRestore(item: FilesVO) {
   }
 }
 
-function onMenuTrashAction() {
-  const item = menu.value?.item
-  menu.value = null
-  if (inTrash.value) {
-    if (item) {
-      void onRestore(item)
-    }
-    return
-  }
-  if (item) {
-    selected.value = item
-    if (!selectedNames.value.includes(item.fileName)) {
-      selectedNames.value = [item.fileName]
-    }
-  }
-  confirmDelete()
-}
-
 function onBrowserDragEnter(event: DragEvent) {
   if (dragNode.value || !isFileDrag(event) || !canWrite.value || atRoot.value) {
     return
@@ -1786,7 +2101,7 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     clearSelection()
     dialog.value = null
-    sortOpen.value = false
+    pop.value = null
     moveOpen.value = false
     extractOpen.value = false
   }
@@ -1794,7 +2109,7 @@ function onKey(event: KeyboardEvent) {
 
 function closeMenu() {
   menu.value = null
-  sortOpen.value = false
+  pop.value = null
 }
 
 async function applyChannelQuery() {
@@ -1870,11 +2185,7 @@ onUnmounted(() => {
   z-index: 3;
 }
 
-.arc__tools > button,
-.arc__sel button,
-.arc__preview-head button,
-.arc__menu button,
-.arc__actions button {
+.arc__preview-head button:not(.arc-btn) {
   padding: 0.35rem 0;
   border: 0;
   background: none;
@@ -1887,8 +2198,7 @@ onUnmounted(() => {
   cursor: pointer;
 }
 
-.arc__title button.is-drop,
-.arc__tools > button.is-on {
+.arc__title button.is-drop {
   color: var(--arc-lime);
 }
 
@@ -1901,9 +2211,13 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   align-items: stretch;
+}
+
+.arc__workspace.is-info {
+  grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
 }
 
 .arc__body {
@@ -2036,78 +2350,72 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   flex-shrink: 0;
-  gap: 0.6rem;
+  gap: 0.5rem;
   align-items: center;
-  padding: 0.75rem 0;
+  padding: 0.85rem 0 0.75rem;
 }
 
-.arc__cta {
-  padding: 0.4rem 0.7rem !important;
-  border: 1px solid var(--arc-line) !important;
-  color: var(--arc-ink) !important;
+.arc__tools-end {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
 }
 
-.arc__cta:hover {
-  border-color: var(--arc-lime) !important;
-  color: var(--arc-lime) !important;
-}
-
-.arc__search,
-.arc__select,
-.arc__select-btn,
-.arc__dialog input {
-  padding: 0.4rem 0.55rem;
-  border: 1px solid var(--arc-line);
-  border-radius: 0;
-  background: #081923;
-  color: var(--arc-ink);
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-}
-
-.arc__select-btn {
-  cursor: pointer;
-}
-
-.arc__sort {
+.arc__anchor {
   position: relative;
 }
 
-.arc__sort-menu {
-  position: absolute;
-  z-index: 12;
-  top: calc(100% + 1px);
+.arc__anchor > .arc-pop {
+  top: calc(100% + 6px);
   left: 0;
-  min-width: 12.5rem;
-  border: 1px solid var(--arc-line);
-  background: #081923;
 }
 
-.arc__sort-menu button {
-  display: block;
-  width: 100%;
-  padding: 0.4rem 0.55rem;
-  border: 0;
-  background: #081923;
-  color: var(--arc-ink);
-  font: inherit;
+.arc__anchor > .arc-pop.is-end {
+  left: auto;
+  right: 0;
+}
+
+.arc__anchor > .arc-pop.is-up {
+  top: auto;
+  bottom: calc(100% + 10px);
+}
+
+.arc__busy {
+  color: var(--arc-chem);
   font-size: 11px;
   letter-spacing: 0.08em;
-  text-align: left;
-  cursor: pointer;
 }
 
-.arc__sort-menu button:hover,
-.arc__sort-menu button.is-on {
-  color: var(--arc-lime);
+.arc__search {
+  flex: 0 1 16rem;
+  min-width: 9rem;
+  min-height: var(--arc-hit);
+  box-sizing: border-box;
+}
+
+.arc__search,
+.arc__dialog input {
+  padding: 0 0.7rem;
+  border: 1px solid var(--arc-line);
+  border-radius: var(--arc-r-1);
+  background: rgb(0 0 0 / 18%);
+  color: var(--arc-ink);
+  font: inherit;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+}
+
+.arc__search:focus,
+.arc__dialog input:focus {
+  border-color: rgb(183 245 58 / 60%);
+  outline: none;
 }
 
 .arc__hidden {
   display: none;
 }
 
-.arc__sel,
 .arc__msg,
 .arc__empty {
   flex-shrink: 0;
@@ -2117,29 +2425,73 @@ onUnmounted(() => {
   color: var(--arc-chem);
 }
 
-.arc__sel {
+/* 浮动操作条：选中后才出现，属于控件层，可以用半透明材质 */
+.arc__bar {
+  position: absolute;
+  z-index: 18;
+  left: 50%;
+  bottom: 1.25rem;
   display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
   align-items: center;
-  min-height: 2.1rem;
+  gap: 0.15rem;
+  max-width: calc(100% - 2rem);
+  padding: 0.3rem 0.35rem 0.3rem 0.9rem;
+  box-sizing: border-box;
+  border: 1px solid rgb(235 244 246 / 14%);
+  border-radius: var(--arc-r-3);
+  background: var(--arc-glass);
+  box-shadow: var(--arc-shadow);
+  transform: translateX(-50%);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  backdrop-filter: blur(24px) saturate(1.4);
+}
+
+.arc__bar-count {
+  flex-shrink: 0;
   color: var(--arc-lime);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
 }
 
-.arc__sel.is-idle,
-.arc__sel.is-idle .arc__sel-count {
-  color: rgb(235 244 246 / 45%);
+.arc__bar-sep {
+  flex-shrink: 0;
+  width: 1px;
+  height: 1.25rem;
+  margin: 0 0.3rem;
+  background: var(--arc-line);
 }
 
-.arc__sel button:disabled {
-  color: rgb(235 244 246 / 28%);
-  cursor: not-allowed;
-  pointer-events: none;
+.arc__bar .arc-btn--plain {
+  padding: 0 0.6rem;
 }
 
-.arc__sel-note {
-  margin-left: auto;
-  color: var(--arc-chem);
+.arc-bar-enter-active,
+.arc-bar-leave-active {
+  transition:
+    opacity 0.25s var(--arc-ease),
+    transform 0.3s var(--arc-ease);
+}
+
+.arc-bar-enter-from,
+.arc-bar-leave-to {
+  opacity: 0;
+  transform: translateX(-50%) translateY(0.75rem);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .arc__bar {
+    background: var(--arc-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc-bar-enter-active,
+  .arc-bar-leave-active {
+    transition: opacity 0.1s linear;
+  }
 }
 
 .arc__toast {
@@ -2173,13 +2525,25 @@ onUnmounted(() => {
   transform: translateX(-50%) translateY(-0.4rem);
 }
 
+.arc__main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.arc__main > .arc__browser {
+  flex: 1;
+}
+
 .arc__browser {
   position: relative;
   min-width: 0;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 0.15rem 0.35rem 0.35rem 0;
+  padding: 0.15rem 0.35rem 5rem 0;
 }
 
 .arc__browser.is-expose {
@@ -2299,14 +2663,46 @@ onUnmounted(() => {
 
 .arc__list th,
 .arc__list td {
-  padding: 0.45rem 0.4rem;
+  height: 2.5rem;
+  padding: 0 0.6rem;
   border-bottom: 1px solid var(--arc-line);
   text-align: left;
 }
 
+.arc__list th {
+  color: var(--arc-ink-3);
+  font-weight: 500;
+}
+
+.arc__list tbody tr {
+  cursor: default;
+}
+
+.arc__list tbody tr:hover td {
+  background: var(--arc-hover);
+}
+
 .arc__list tr.is-on td,
 .arc__list tr.is-drop td {
+  background: rgb(183 245 58 / 9%);
   color: var(--arc-lime);
+}
+
+.arc__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  max-width: 100%;
+}
+
+.arc__name .arc-icon {
+  color: var(--arc-chem);
+}
+
+.arc__name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .arc__rows {
@@ -2394,6 +2790,7 @@ onUnmounted(() => {
   overscroll-behavior: contain;
   padding: 0.75rem;
   border: 1px solid var(--arc-line);
+  border-radius: var(--arc-r-2);
   background: rgb(26 59 78 / 22%);
 }
 
@@ -2460,15 +2857,7 @@ onUnmounted(() => {
 .arc__menu {
   position: fixed;
   z-index: 20;
-  min-width: 10rem;
-  padding: 0.4rem 0.55rem;
-  border: 1px solid var(--arc-line);
-  background: #081923;
-}
-
-.arc__menu button {
-  display: block;
-  width: 100%;
+  min-width: 12rem;
 }
 
 .arc__modal {
@@ -2477,18 +2866,56 @@ onUnmounted(() => {
   z-index: 30;
   display: grid;
   place-items: center;
-  background: rgb(6 19 27 / 62%);
+  background: rgb(3 10 14 / 64%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arc__dialog {
+    animation: none;
+  }
 }
 
 .arc__dialog {
-  width: min(28rem, 90vw);
-  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  width: min(28rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  padding: 1.1rem;
   border: 1px solid var(--arc-line);
-  background: #081923;
+  border-radius: var(--arc-r-3);
+  background: var(--arc-surface);
+  box-shadow: var(--arc-shadow);
+  animation: arc-dialog-in 0.28s var(--arc-ease);
+}
+
+@keyframes arc-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem) scale(0.98);
+  }
+}
+
+.arc__dialog p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--arc-ink-2);
+}
+
+.arc__dialog .arc__dialog-title {
+  color: var(--arc-ink);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.arc__dialog input {
+  flex: none;
+  min-height: 2.5rem;
 }
 
 .arc__dialog-hint {
-  margin: 0.45rem 0 0.75rem;
+  margin: 0;
   color: rgb(235 244 246 / 55%);
   font-size: 10px;
   letter-spacing: 0.08em;
@@ -2501,8 +2928,9 @@ onUnmounted(() => {
 
 .arc__actions {
   display: flex;
-  gap: 1rem;
-  margin-top: 0.8rem;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
 }
 
 @media (max-width: 1279px) {
@@ -2579,14 +3007,9 @@ onUnmounted(() => {
     right: 0.6rem;
     bottom: 0.6rem;
     max-height: min(70vh, 28rem);
-    display: none;
     border: 1px solid var(--arc-line);
     background: rgb(8 25 35 / 96%);
     box-shadow: 0 -0.75rem 2rem rgb(0 0 0 / 35%);
-  }
-
-  .arc__preview.is-sheet.is-open {
-    display: flex;
   }
 
   .arc__grid-view {
@@ -2615,9 +3038,26 @@ onUnmounted(() => {
     min-width: 0;
   }
 
-  .arc__sel {
-    gap: 0.5rem 0.65rem;
-    min-height: 0;
+  .arc__preview.is-sheet {
+    z-index: 24;
+  }
+
+  .arc__tools-end {
+    margin-left: 0;
+  }
+
+  .arc__btn-text,
+  .arc__bar-label {
+    display: none;
+  }
+
+  .arc__bar {
+    position: fixed;
+    bottom: calc(0.75rem + env(safe-area-inset-bottom));
+  }
+
+  .arc__modal:has(.pick) {
+    align-items: end;
   }
 
   .arc__list--desk {

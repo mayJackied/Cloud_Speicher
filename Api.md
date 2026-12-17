@@ -252,7 +252,7 @@ VO: `Void`
 - 下载：`downloadFile` + `downloadType`/`downloadedSize`；传输列表用 `onDownloadProgress` 更新进度
 - 数据库只存 uploadKey 与目标路径；上传请求不再经过 `MultipartFile`，避免完整 multipart 解析前中断导致全部失效
 
-错误码补充：`20007` 回收站禁止、`20008` 上传 KEY 不存在、`20009` 已收藏、`20010` 分享码无效、`20011` 分享码已使用、`30001` 传参有误。
+错误码补充：`20007` 回收站禁止、`20008` 上传 KEY 不存在、`20009` 已收藏、`20010` 分享码无效、`20011` 分享码已使用、`20012` 文件夹会话里该文件已传完（`uploadFolder` 重复上传）、`30001` 传参有误。
 
 待闭环（见 `备忘录.md`「当前阻塞 / 下一步」与 `claude-任务包.md`）：大文件上传现网手测；分享码领取 `20010`；领取通后再做「同用户同路径未过期码复用，并刷新 `expireTime`」。前端 Phase A（浏览器响应式、多文件上传入队）已完成；文件夹上传 / 批量移动 API 仍待后端。
 
@@ -542,7 +542,7 @@ Frontend adapters: `files.ts` + `transfers.ts`. Online transfer list calls these
 
 - Upload: `POST initUpload` with the complete destination path → one raw-stream `continuableUploadFile` request for normal uploads → after interruption, `getUploadedSize` and resend only the remainder → `closeUpload` after the whole file succeeds.
 - Download: `downloadFile` with `downloadType` / `downloadedSize`
-- Extra error codes: `20007` bin forbidden, `20008` upload key missing, `20009` already starred, `20010` invalid share key, `20011` share key used, `30001` bad args
+- Extra error codes: `20007` bin forbidden, `20008` upload key missing, `20009` already starred, `20010` invalid share key, `20011` share key used, `20012` file already uploaded in the folder session, `30001` bad args
 
 Still open (see `备忘录.md`): large-file upload live test; share-key redeem `20010`; after redeem works, reuse non-expired keys without refreshing expiry.
 
